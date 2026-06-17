@@ -21,21 +21,13 @@ Design Philosophy:
 - Professional financial calculations
 """
 
-import grp
 import json
 import os
-from argparse import Action
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from doctest import FAIL_FAST
-from pickle import FALSE
-from shutil import ExecError
-from symtable import Symbol
-from turtle import pos
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
-from numpy import true_divide
 
 from config.config import get_config
 
@@ -534,7 +526,7 @@ class PortfolioTracker:
         """
 
         if not self.trades:
-            return pd.DataFrame
+            return pd.DataFrame()
 
         # Convert trades to list of dictionaries
         trade_dicts = []

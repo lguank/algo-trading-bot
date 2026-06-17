@@ -183,23 +183,18 @@ def calculate_rsi(data: pd.Series, window: int = 14) -> pd.Series:
     # Tolerance for floating point zero comparison
     # Using == 0 fails since ewm([NaN,0,0,0...]) produces tiny non-zero values
     ZERO_TOLERANCE = 1e-10
+    rs = avg_gains / avg_losses
+    rsi = 100 - (100 / (1 + rs))
 
-    for i in range(len(data)):
-        ag = avg_gains.iloc[-1]
-        al = avg_losses.iloc[-1]
+    # Handle edge cases vectorized
+    both_zero = (avg_gains < ZERO_TOLERANCE) & (avg_losses < ZERO_TOLERANCE)
+    no_loss = (avg_losses < ZERO_TOLERANCE) & ~both_zero
+    no_gain = (avg_gains < ZERO_TOLERANCE) & ~both_zero
 
-        if pd.isna(ag) or pd.isna(al):
-            rsi.iloc[i] = 50.0  # insufficient data
-        elif al < ZERO_TOLERANCE and ag < ZERO_TOLERANCE:
-            rsi.iloc[i] = 50.0
-        elif al < ZERO_TOLERANCE:
-            rsi.iloc[i] = 100.0
-        elif ag < ZERO_TOLERANCE:
-            rsi.iloc[i] = 0.0
-        else:
-            rs = ag / al
-            rsi.iloc[i] = 100 - (100 / (1 + rs))
-
+    rsi = rsi.where(~no_loss, 100.0)
+    rsi = rsi.where(~no_gain, 0.0)
+    rsi = rsi.where(~both_zero, 50.0)
+    rsi = rsi.fillna(50.0)
     return rsi
 
 
@@ -404,7 +399,7 @@ def calculate_returns(prices: pd.Series) -> pd.Series:
     return returns
 
 
-def calculate_sharpe_ratio(returns: pd.Series, risk_free_rate: float = 0.02) -> float:
+def calculate_sharpe_ratio(returns: pd.Series, risk_free_rate: float = 0.05) -> float:
     """
     Calculaion of Sharpe Ratio
 
@@ -425,18 +420,22 @@ def calculate_sharpe_ratio(returns: pd.Series, risk_free_rate: float = 0.02) -> 
     Improvement
     - Use sortiono ratio instead of sharpe ratio
     """
-    if len(returns) == 0:
+    if returns is None or len(returns) < 2:
         return 0.0
 
-    annual_return = returns.mean() * 252
+    # Convert annual risk-free rate to daily compounding terms
+    daily_rf = (1 + risk_free_rate) ** (1 / 252) - 1
+
+    # Daily excess returns over cash yield
+    excess_returns = returns - daily_rf
+
+    annual_excess_return = excess_returns.mean() * 252
     annual_volatility = returns.std() * np.sqrt(252)
 
-    if annual_volatility == 0:
+    if pd.isna(annual_volatility) or annual_volatility < 1e-10:
         return 0.0
 
-    sharpe_ratio = (annual_return - risk_free_rate) / annual_volatility
-
-    return sharpe_ratio
+    return float(annual_excess_return / annual_volatility)
 
 
 def calculate_max_drawdown(portfolio_values: pd.Series) -> float:

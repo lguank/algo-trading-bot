@@ -2,6 +2,18 @@
 # Run this first: python test_smoke.py
 # Purpose: catch any import errors or broken connections before anything else
 
+import os
+import sys
+
+# Find the absolute path of the directory containing this file
+current_dir = os.path.dirname(os.path.abspath(__file__))
+# If test_smoke is in root, current_dir IS the project root.
+# If test_smoke is inside /tests, use os.path.dirname(current_dir) instead.
+project_root = os.path.abspath(os.path.join(current_dir, ".."))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
+
 print("=" * 50)
 print("SMOKE TEST - Checking all imports and connections")
 print("=" * 50)

@@ -1,6 +1,19 @@
 # test_helpers.py
 # Run with: python test_helpers.py
 # Purpose: verify every helper function produces mathematically correct results
+import os
+import sys
+
+# 1. Capture the directory where this test file lives (e.g., /project/tests)
+current_dir = os.path.dirname(os.path.abspath(__file__))
+
+# 2. Navigate one level up to find the true project root directory
+project_root = os.path.abspath(os.path.join(current_dir, ".."))
+
+# 3. Inject the project root into Python's deployment search paths
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
 
 import numpy as np
 import pandas as pd

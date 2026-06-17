@@ -31,7 +31,6 @@ class Config:
 
     # ── Environment Identity ───────────────────────────────────────
     # Each subclass overrides this so you always know which config is active
-    # This is what caused your smoke test failure - it was missing entirely
     ENV = "base"
 
     # ── Portfolio Settings ─────────────────────────────────────────
@@ -61,9 +60,6 @@ class Config:
     # Why $9.99 flat fee instead of a percentage?
     # - Matches real broker fees (many charge $0-$10 per trade)
     # - Flat fee penalises small trades more (realistic behaviour)
-    # - Percentage (0.001) would be $0.10 on a $100 trade - unrealistically cheap
-    # - Makes the backtest engine calculation unambiguous:
-    #   cost = (quantity × price) + TRANSACTION_COST
 
     STOP_LOSS_PCT: float = 0.05
     # Why 5%?
