@@ -23,7 +23,6 @@ Design Philosophy:
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from turtle import position
 from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
@@ -286,7 +285,7 @@ class BaseStrategy(ABC):
         """
 
         self.is_backtesting = True
-        print(f"/n Starting backtest for {self.name}")
+        print(f"\nStarting backtest for {self.name}")
 
         # Setup backtest parameters
         if not data:
@@ -326,7 +325,7 @@ class BaseStrategy(ABC):
             raise ValueError("No valid dates for backtesting")
 
         # .date is to just show the date instead of the time as well
-        print(f"Backtesting from {all_dates[0].date} to {all_dates[-1].date()}")
+        print(f"Backtesting from {all_dates[0].date()} to {all_dates[-1].date()}")
         print(f"Symbols: {list(data.keys())}")
 
         # Initialise backtest portfolio
@@ -379,29 +378,33 @@ class BaseStrategy(ABC):
                 if signal.action == "BUY" and signal.quantity > 0:
                     cost = signal.quantity * signal.price + self.config.TRANSACTION_COST
 
+                    # FIXED — read existing state BEFORE updating positions
                     if cash >= cost:
-                        cash -= cost
-                        positions[symbol] = positions.get(symbol, 0) + signal.quantity
-
-                        # Track average buy price for PnL calculations
-                        # Weighted average if adding to existing position
-                        existing_qty = positions.get(symbol, 0) - signal.quantity
-                        existing_price = buy_prices.get(symbol, 0)
+                        # Capture existing state first
+                        existing_qty = positions.get(symbol, 0)
+                        existing_avg = buy_prices.get(symbol, signal.price)
                         new_qty = existing_qty + signal.quantity
 
-                        if new_qty > 0:
-                            buy_prices[symbol] = ((existing_price * existing_qty) + (new_qty * signal.price)) / new_qty
+                        # Update position
+                        cash -= cost
+                        positions[symbol] = new_qty
 
-                    trades.append(
-                        {
-                            "date": current_date,
-                            "symbol": symbol,
-                            "action": "BUY",
-                            "quantity": signal.quantity,
-                            "price": signal.price,
-                            "cost": cost,
-                        }
-                    )
+                        # Correct weighted average cost
+                        if new_qty > 0:
+                            buy_prices[symbol] = (
+                                (existing_avg * existing_qty) + (signal.price * signal.quantity)
+                            ) / new_qty
+
+                        trades.append(
+                            {
+                                "date": current_date,
+                                "symbol": symbol,
+                                "action": "BUY",
+                                "quantity": signal.quantity,
+                                "price": signal.price,
+                                "cost": cost,
+                            }
+                        )
 
                     if not self.is_backtesting:
                         print(f"BUY: {signal.quantity} @ ${signal.price:.2f}")
@@ -437,71 +440,72 @@ class BaseStrategy(ABC):
                         if not self.is_backtesting:
                             print(f"SELL: {shares_to_sell} @ ${signal.price:.2f}")
 
-            self.is_backtesting = False
+        self.is_backtesting = False
 
-            # Calculate performance metrics
-            if not portfolio_history:
-                print("⚠️  No portfolio history generated - no trades executed")
-                return BacktestResult(
-                    strategy_name=self.name,
-                    start_date=all_dates[0],
-                    end_date=all_dates[-1],
-                    initial_capital=self.initial_capital,
-                    final_portfolio_value=self.initial_capital,
-                    total_return_pct=0.0,
-                    sharpe_ratio=0.0,
-                    max_drawdown_pct=0.0,
-                    total_trades=0,
-                    winning_trades=0,
-                    losing_trades=0,
-                    win_rate_pct=0.0,
-                    avg_trade_return_pct=0.0,
-                    portfolio_history=pd.Series([self.initial_capital]),
-                )
-
-            portfolio_series = pd.Series(portfolio_history)
-
-            if len(portfolio_series) == 0:
-                final_value = self.initial_capital
-            else:
-                final_value = float(portfolio_series.iloc[-1])
-
-            total_return_pct = ((final_value - self.initial_capital) / self.initial_capital) * 100
-
-            # Extract only SELL trades for PnL analysis
-            sell_pnls = [t["pnl"] for t in trades if t["action"] == "SELL" and "pnl" in t]
-
-            # Use helpers.py functions
-            win_rate_decimal = calculate_win_rate(sell_pnls)
-            profit_factor = calculate_profit_factor(sell_pnls)
-
-            winning = sum(1 for pnl in sell_pnls if pnl > 0)
-            losing = sum(1 for pnl in sell_pnls if pnl <= 0)
-
-            avg_trade_return_pct = float(np.mean(sell_pnls)) if sell_pnls else 0
-
-            # Calculate sharpe ratio and max drawdown
-            returns = portfolio_series.pct_change().dropna()
-            sharpe = calculate_sharpe_ratio(returns) if len(returns) > 1 else 0.0
-            max_dd = abs(calculate_max_drawdown(portfolio_series)) * 100
-
-            result = BacktestResult(
+        # Calculate performance metrics
+        if not portfolio_history:
+            print("⚠️  No portfolio history generated - no trades executed")
+            return BacktestResult(
                 strategy_name=self.name,
                 start_date=all_dates[0],
                 end_date=all_dates[-1],
                 initial_capital=self.initial_capital,
-                final_portfolio_value=final_value,
-                total_return_pct=total_return_pct,
-                sharpe_ratio=sharpe,
-                max_drawdown_pct=max_dd,
-                total_trades=len(trades),
-                winning_trades=winning,
-                losing_trades=losing,
-                win_rate_pct=win_rate_decimal * 100,
-                profit_factor=profit_factor,
-                avg_trade_return_pct=avg_trade_return_pct,
-                portfolio_history=portfolio_series,
+                final_portfolio_value=self.initial_capital,
+                total_return_pct=0.0,
+                sharpe_ratio=0.0,
+                max_drawdown_pct=0.0,
+                total_trades=0,
+                winning_trades=0,
+                losing_trades=0,
+                win_rate_pct=0.0,
+                profit_factor=0.0,
+                avg_trade_return_pct=0.0,
+                portfolio_history=pd.Series([self.initial_capital], index=[all_dates[0]]),
             )
+
+        portfolio_series = pd.Series(portfolio_history)
+
+        if len(portfolio_series) == 0:
+            final_value = self.initial_capital
+        else:
+            final_value = float(portfolio_series.iloc[-1])
+
+        total_return_pct = ((final_value - self.initial_capital) / self.initial_capital) * 100
+
+        # Extract only SELL trades for PnL analysis
+        sell_pnls = [t["pnl"] for t in trades if t["action"] == "SELL" and "pnl" in t]
+
+        # Use helpers.py functions
+        win_rate_decimal = calculate_win_rate(sell_pnls)
+        profit_factor = calculate_profit_factor(sell_pnls)
+
+        winning = sum(1 for pnl in sell_pnls if pnl > 0)
+        losing = sum(1 for pnl in sell_pnls if pnl <= 0)
+
+        avg_trade_return_pct = float(np.mean(sell_pnls)) if sell_pnls else 0
+
+        # Calculate sharpe ratio and max drawdown
+        returns = portfolio_series.pct_change().dropna()
+        sharpe = calculate_sharpe_ratio(returns) if len(returns) > 1 else 0.0
+        max_dd = abs(calculate_max_drawdown(portfolio_series)) * 100
+
+        result = BacktestResult(
+            strategy_name=self.name,
+            start_date=all_dates[0],
+            end_date=all_dates[-1],
+            initial_capital=self.initial_capital,
+            final_portfolio_value=final_value,
+            total_return_pct=total_return_pct,
+            sharpe_ratio=sharpe,
+            max_drawdown_pct=max_dd,
+            total_trades=len(trades),
+            winning_trades=winning,
+            losing_trades=losing,
+            win_rate_pct=win_rate_decimal * 100,
+            profit_factor=profit_factor,
+            avg_trade_return_pct=avg_trade_return_pct,
+            portfolio_history=portfolio_series,
+        )
 
         self._print_backtest_results(result)
         return result

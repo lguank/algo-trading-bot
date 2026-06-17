@@ -24,13 +24,9 @@ import time
 import traceback
 from datetime import datetime
 from math import e
-from pickle import NONE
-from tokenize import ContStr
 from typing import Dict, Optional
-from unittest import result
 
 import pandas as pd
-from numpy import true_divide
 
 # Import our custom modules
 from config import config
@@ -40,6 +36,11 @@ from src.portfolio.portfolio_tracker import PortfolioTracker
 from src.strategies.base_strategy import BacktestResult, BaseStrategy, MovingAverageCrossoverStrategy
 from src.strategies.multi_indicator_strategy import MultiIndicatorStrategy
 from src.utils.helpers import format_currency, format_percentage
+
+from src.analysis.drawdown_analysis import DrawdownAnalyser
+from src.analysis.regime_analysis import BenchmarkAnalyser
+from src.analysis.universe_analysis import UniverseAnalyser
+from src.analysis.walk_forward import WalkForwardValidator
 
 
 class TradingBot:
@@ -383,29 +384,29 @@ class TradingBot:
 
         # Fetch backtest data
         print("\n📡 Fetching historical data...")
+        # Initialize dictionary to hold all valid datasets
         backtest_data = {}
 
         for symbol in self.config.DEFAULT_SYMBOLS:
             try:
+                # This always returns a DataFrame (populated or empty), never a string
                 data = self.data_fetcher.get_stock_data(symbol, period=period)
 
-                # Validate data type and content
-                if isinstance(data, str):
-                    print(f"   ❌ {symbol}: API Error - {data}")
+                # Catch invalid symbols or API failures that returned empty frames
+                if data.empty:
+                    print(f"   ❌ {symbol}: No data returned (or invalid symbol)")
                     continue
-                elif data.empty:
-                    print(f"   ❌ {symbol}: No data returned")
-                    continue
-                else:
-                    # Optionally limit to requested days
-                    if len(data) > days_back:
-                        data = data.tail(days_back)
 
-                    backtest_data[symbol] = data
-                    print(f"   ✅ {symbol}: {len(data)} days")
+                # Optionally limit to requested days
+                if len(data) > days_back:
+                    data = data.tail(days_back)
+
+                backtest_data[symbol] = data
+                print(f"   ✅ {symbol}: {len(data)} days loaded")
 
             except Exception as e:
-                print(f"   ❌ {symbol}: Exception - {e}")
+                # Catches structural anomalies, unexpected network faults, or loop issues
+                print(f"   ❌ {symbol}: Unexpected error processing data - {str(e)}")
                 continue
 
         if not backtest_data:
@@ -467,7 +468,7 @@ class TradingBot:
         for update_num in range(max_updates):
             if not self.is_running:
                 print("Bot stopped")
-
+                break
             self.run_single_update()
 
             if update_num < max_updates - 1:
@@ -542,6 +543,121 @@ class TradingBot:
 
         print(f"\n{'='*60}")
 
+    def run_full_analysis(self, days_back: int = 365) -> None:
+        """
+        Run the complete analytical suite
+
+        Improvements to address four limitations of previous backtest
+        - No benchmark comparison -> BenchmarkAnalyser
+        - No out-of-sample validation -> WalkForwardValidator
+        - No universe bias analysis -> UniverseAnalyser
+        - No drawdown attributions -> DrawdownAnalyser
+
+        Separate method rather than modifying run_backtest()
+        - run_backtest() remains a clean and reusable primitive
+        - This method is the orchestrator - consistent with how run_simulation() orchestrates run_single_update()
+        - Can use run_backtest() alone when only the BacktestResult is needed
+        """
+        print(f"\n{'=' * 60}")
+        print(f"  FULL ANALYTICAL SUITE")
+        print(f"  Addressing known limitations of the base backtest")
+        print(f"{'=' * 60}")
+
+        # Step 1: Base Backtest
+        print(f"\n  [1/4] Running base backtest...")
+        backtest_result = self.run_backtest(days_back)
+        if backtest_result is None:
+            print("❌ Backtest failed — cannot proceed with full analysis.")
+            return
+
+        # Step 2: Fetch SPY dfor benchmark and drawdown analysis
+        print(f"\n  [2/4] Fetching SPY benchmark data...")
+        spy_data = self.data_fetcher.get_stock_data("SPY", period="1y")
+        if spy_data.empty:
+            print("⚠ Could not fetch SPY data. Benchmark comparisons will be skipped.")
+            spy_data = None
+
+        # Step 3a: Benchmark and regime analysis
+        if spy_data is not None:
+            print(f"\n  [3a/4] Benchmark and regime analysis...")
+            benchmark_analyser = BenchmarkAnalyser()
+            try:
+                comparison = benchmark_analyser.analyse(
+                    strategy_portfolio_history=backtest_result.portfolio_history, spy_price_history=spy_data["Close"]
+                )
+                comparison.print_comparison()
+                benchmark_analyser.print_regime_analyser(comparison)
+            except Exception as e:
+                print(f"⚠ Benchmark analysis error: {e}")
+                import traceback
+
+                traceback.print_exc()
+
+        # Step 3b: Universe Selection Analysis
+        print(f"\n  [3b/4] Universe selection analysis...")
+        all_data: dict = {}
+        for symbol in self.config.DEFAULT_SYMBOLS:
+            data = self.data_fetcher.get_stock_data(symbol, period="1y")
+            if not data.empty:
+                all_data[symbol] = data
+
+        universe_analyser = UniverseAnalyser()
+        try:
+            universe_stats = universe_analyser.analyse(all_data)
+            universe_stats.print_report()
+            universe_analyser.correlation_risk_report(universe_stats.correlation_matrix, threshold=0.7)
+            universe_analyser.suggest_diversification()
+        except Exception as e:
+            print(f"⚠ Universe analysis error: {e}")
+            import traceback
+
+            traceback.print_exc()
+
+        # Step 3c: Drawdown attribution
+        if spy_data is not None:
+            print(f"\n  [3c/4] Drawdown attribution analysis...")
+            drawdown_analyser = DrawdownAnalyser()
+
+            try:
+                drawdown_report = drawdown_analyser.analyse(
+                    portfolio_history=backtest_result.portfolio_history,
+                    spy_history=spy_data["Close"],
+                    strategy_annual_return_pct=backtest_result.total_return_pct,
+                )
+                drawdown_report.print_report()
+
+            except Exception as e:
+                print(f"⚠ Drawdown analysis error: {e}")
+                import traceback
+
+                traceback.print_exc()
+
+        # Step 4: Walk-forward validation
+        print(f"\n  [4/4] Walk-forward validation...")
+        print(f"  NOTE: With 1 year of data, walk-forward windows are small.")
+        print(f"  Interpret results with appropriate caution.")
+
+        try:
+            walk_forward_validator = WalkForwardValidator(
+                strategy=self.strategy, mode=WalkForwardValidator.ANCHORED, train_months=6, test_months=2
+            )
+            walk_forward_result = walk_forward_validator.run(
+                data=all_data,
+                spy_data=spy_data if spy_data is not None else pd.DataFrame(),
+                in_sample_sharpe=backtest_result.sharpe_ratio,
+            )
+            walk_forward_result.print_summary()
+
+        except Exception as e:
+            print(f"⚠ Walk-forward validation error: {e}")
+            import traceback
+
+            traceback.print_exc()
+
+        print(f"\n{'=' * 60}")
+        print(f"  FULL ANALYSIS COMPLETE")
+        print(f"{'=' * 60}")
+
 
 def main():
     """
@@ -578,7 +694,13 @@ def main():
         print(f"\n STEP 3: Final Report")
         bot.display_final_report()
 
+        # 4) Run full analytical suite
+        print(f"\n STEP 4: Full Analytical Suite")
+        print(f"\n{'=' * 60}")
+        bot.run_full_analysis(days_back=365)
+
         print("\n Trading bot execution completed")
+
     except KeyboardInterrupt:
         print("\n\n Bot stopped by user")
 

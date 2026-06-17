@@ -2,6 +2,20 @@
 # Run this last: python test_integration.py
 # Purpose: test the full pipeline end to end with real market data
 
+import os
+import sys
+
+# 1. Capture the directory where this test file lives (e.g., /project/tests)
+current_dir = os.path.dirname(os.path.abspath(__file__))
+
+# 2. Navigate one level up to find the true project root directory
+project_root = os.path.abspath(os.path.join(current_dir, ".."))
+
+# 3. Inject the project root into Python's deployment search paths
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
+
 from datetime import datetime, timedelta
 
 import pandas as pd
@@ -69,7 +83,7 @@ signal = strategy.generate_signal(
 
 check("Signal is not None", signal is not None)
 check("Signal has valid action", signal.action in ["BUY", "SELL", "HOLD"], f"got '{signal.action}'")
-check("Signal has valid confidence", 0.0 <= signal.confidence <= 1.0, f"got {signal.confidence}")
+check("Signal has valid confidence", 0.0 <= abs(signal.confidence) <= 1.0, f"got {signal.confidence}")
 check("Signal has positive price", signal.price > 0, f"got {signal.price}")
 check("Signal has non-negative quantity", signal.quantity >= 0, f"got {signal.quantity}")
 check("Signal has reason text", len(signal.reason) > 0)

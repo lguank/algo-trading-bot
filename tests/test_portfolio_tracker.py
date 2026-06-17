@@ -1,5 +1,18 @@
 """Test script for PortfolioTracker module"""
 
+import os
+import sys
+
+# 1. Capture the directory where this test file lives (e.g., /project/tests)
+current_dir = os.path.dirname(os.path.abspath(__file__))
+
+# 2. Navigate one level up to find the true project root directory
+project_root = os.path.abspath(os.path.join(current_dir, ".."))
+
+# 3. Inject the project root into Python's deployment search paths
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
 from src.data.data_fetcher import DataFetcher
 from src.portfolio.portfolio_tracker import PortfolioTracker
 

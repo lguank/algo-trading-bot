@@ -21,12 +21,10 @@ Why not put everything in one file?
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from tkinter import N
 from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-from cycler import K
 
 # Import contract we must fufil
 from src import data
@@ -491,10 +489,13 @@ class MultiIndicatorStrategy(BaseStrategy):
                 vote=1, weight=1.5, value=macd_val, reason=f"MACD histogram positive ({hist_now:+.4f})"
             )
 
-        if hist_now < 0:
+        elif hist_now < 0:
             return IndicatorVote(
                 vote=-1, weight=1.5, value=macd_val, reason=f"MACD histogram negative({hist_now:+.4f})"
             )
+
+        else:
+            return IndicatorVote(vote=0, weight=1.5, value=macd_val, reason="MACD histogram flat")
 
     def _eval_rsi(self, close: pd.Series) -> IndicatorVote:
         """
@@ -557,7 +558,7 @@ class MultiIndicatorStrategy(BaseStrategy):
         k_now = float(k_line.iloc[-1])
         k_prev = float(k_line.iloc[-2])
         d_now = float(d_line.iloc[-1])
-        d_prev = float(d_line.iloc[-1])
+        d_prev = float(d_line.iloc[-2])
 
         # Crossover in oversold zone (strongest BUY)
         if k_now < 20 and k_now > d_now and k_prev <= d_prev:
@@ -668,12 +669,17 @@ class MultiIndicatorStrategy(BaseStrategy):
                 reason=(f"OBV rising ({obv_ago:,.0f} → {obv_now:,.0f}) " f"→ Accumulation (buying pressure)"),
             )
 
-        if obv_now < obv_ago:
+        elif obv_now < obv_ago:
             return IndicatorVote(
                 vote=-1,
                 weight=0.8,
                 value=obv_now,
                 reason=(f"OBV falling ({obv_ago:,.0f} → {obv_now:,.0f}) " f"→ Distribution (selling pressure)"),
+            )
+
+        else:
+            return IndicatorVote(
+                vote=0, weight=0.8, value=obv_now, reason=f"OBV flat ({obv_ago:,.0f} → {obv_now:,.0f})"
             )
 
     def _eval_vwap(self, high: pd.Series, low: pd.Series, close: pd.Series, volume: pd.Series) -> IndicatorVote:
@@ -696,10 +702,13 @@ class MultiIndicatorStrategy(BaseStrategy):
                 reason=(f"Price ({price:.2f}) above VWAP ({vwap_val:.2f}) " f"→ Bullish institutional sentiment"),
             )
 
-        if price < vwap_val:
+        elif price < vwap_val:
             return IndicatorVote(
                 vote=-1,
                 weight=0.8,
                 value=vwap_val,
                 reason=(f"Price ({price:.2f}) below VWAP ({vwap_val:.2f}) " f"→ Bearish institutional sentiment"),
             )
+
+        else:
+            return IndicatorVote(vote=0, weight=0.8, value=vwap_val, reason="Price at VWAP")
